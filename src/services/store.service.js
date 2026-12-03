@@ -12,7 +12,7 @@ function list(type) {
 
 function appendAudit(data, audit, id) {
   if (!audit) return;
-  const item = { ...audit, target: id, result: 'SUCCESS', meta: {},
+  const item = { ...audit, target: id, result: 'SUCCESS', meta: audit.meta || {},
     id: randomUUID(), createdAt: new Date().toISOString() };
   data.audit.push(item);
   data.audit = data.audit.slice(-limits.audit);
@@ -44,6 +44,7 @@ function update(type, id, patch, options = {}) {
     if (index < 0) return null;
     const previous = data[type][index];
     if (options.expected && !options.expected(previous)) return null;
+    options.guard?.(data, previous);
     const updated = { ...previous, ...patch, id, createdAt: previous.createdAt, updatedAt: new Date().toISOString() };
     data[type][index] = updated;
     if (options.revokeSessions) data.sessions = data.sessions.filter(session => session.userId !== id);

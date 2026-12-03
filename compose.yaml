@@ -1,0 +1,17 @@
+services:
+  uniserver:
+    build: .
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3000"
+      DATA_FILE: /app/data/uniserver.json
+      NODE_ENV: production
+    ports:
+      - "127.0.0.1:${UNISERVER_HOST_PORT:-3000}:3000"
+    volumes:
+      - data:/app/data
+    restart: unless-stopped
+
+volumes:
+  data:

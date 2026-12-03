@@ -11,7 +11,7 @@ function login(username, password) {
   if (!user) return null;
   const token = newToken();
   const expiresAt = new Date(Date.now() + ttl).toISOString();
-  store.create('sessions', { tokenHash: hashToken(token), userId: user.id, role: user.role, expiresAt }, { guard: data => {
+  store.create('sessions', { tokenHash: hashToken(token), userId: user.id, role: user.role, expiresAt }, { audit: { actor: user.username, action: 'auth.login' }, guard: data => {
     if (!data.users.some(current => current.id === user.id && current.active !== false &&
         current.role === user.role && current.updatedAt === user.updatedAt)) {
       throw Object.assign(new Error('La cuenta cambió durante el inicio de sesión'), { statusCode: 409 });

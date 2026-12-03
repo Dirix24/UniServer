@@ -1,0 +1,55 @@
+name: UniServer CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, 'stabilization/**']
+
+permissions:
+  contents: read
+
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: find src public scripts -name '*.js' -exec node --check {} \;
+      - run: npm test
+      - run: npm audit
+      - run: |
+          BROWSER_BIN="$(command -v google-chrome)" BROWSER_NO_SANDBOX=1 npm run test:smoke
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compilar, arrancar y recrear el contenedor
+        run: |
+          key="$(openssl rand -hex 32)"
+          printf 'ADMIN_API_KEY=%s\n' "$key" > .env
+          docker compose config --quiet
+          docker compose up --build --wait --wait-timeout 90
+          base=http://127.0.0.1:3000
+          test "$(curl -fsS "$base/api/version" | jq -r .version)" = 1.1.0
+          curl -fsS "$base/dashboard/" -o /dev/null
+          test "$(docker compose exec -T uniserver id -u)" != 0
+          curl -fsS -X POST -H "x-api-key: $key" -H 'Content-Type: application/json' \
+            -d '{"name":"Persistencia Docker"}' "$base/api/servers"
+          docker compose up --force-recreate --wait --wait-timeout 90
+          curl -fsS -H "x-api-key: $key" "$base/api/servers" |
+            jq -e '.data | any(.name == "Persistencia Docker")'
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down --volumes

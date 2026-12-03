@@ -86,9 +86,22 @@ async function browserCheck(base) {
     assert.equal(await evaluate("document.querySelector('#userRole').textContent"), 'SUPER_ADMIN');
     await evaluate("document.querySelector('[data-view=agents]').click()");
     await waitFor(() => evaluate("document.querySelector('#agentsList').textContent.includes('Agente de prueba')"));
+    const browserToken = await evaluate('state.token');
+    assert.equal((await fetch(base + '/api/auth/logout', {
+      method: 'POST', headers: { authorization: 'Bearer ' + browserToken }
+    })).status, 200);
+    await evaluate("document.querySelector('[data-action=refresh]').click()");
+    await waitFor(() => evaluate("document.querySelector('#app').classList.contains('hidden') && state.token === ''"));
+    await evaluate(`document.querySelector('#password').value = '${adminPassword}';
+      document.querySelector('[data-action=login]').click();`);
+    await waitFor(() => evaluate("!document.querySelector('#app').classList.contains('hidden')"));
+    const nextToken = await evaluate('state.token');
     await evaluate("document.querySelector('[data-action=logout]').click()");
     await waitFor(() => evaluate("document.querySelector('#app').classList.contains('hidden')"));
-    console.log('Dashboard real: login, inventario, agentes, navegación y logout verificados');
+    assert.equal((await fetch(base + '/api/auth/me', {
+      headers: { authorization: 'Bearer ' + nextToken }
+    })).status, 401);
+    console.log('Dashboard real: login, inventario, agentes, navegación, revocación y logout verificados');
   } finally {
     client?.terminate();
     if (browser.pid && browser.exitCode === null) await stop(browser);

@@ -7,13 +7,13 @@ function sanitize(u){ if(!u) return u; const {passwordHash, passwordSalt, ...res
 function list(){ return store.list('users').map(sanitize); }
 function findByUsername(username){ return store.list('users').find(u=>u.username===username); }
 
-function create({username, password, role}){
+function create({username, password, role}, audit){
   if (!validUsername(username) || !validPassword(password) || password.length < 12) {
     invalid('Usuario inválido o contraseña de menos de 12 caracteres');
   }
   if (!VALID_ROLES.includes(role)) invalid('role inválido');
   const { salt, hash } = hashPassword(password);
-  const user = store.create('users', { username, role, passwordSalt: salt, passwordHash: hash, active: true }, { guard: data => {
+  const user = store.create('users', { username, role, passwordSalt: salt, passwordHash: hash, active: true }, { audit, guard: data => {
     if (data.users.some(entry => entry.username === username)) {
       throw Object.assign(new Error('El usuario ya existe'), { statusCode: 409 });
     }
@@ -28,15 +28,22 @@ function verify(username, password){
   return user;
 }
 
-function setRole(id, role){
+function keepAdministrator(data, previous) {
+  if (process.env.ADMIN_API_KEY || previous.role !== 'SUPER_ADMIN' || previous.active === false) return;
+  if (!data.users.some(user => user.id !== previous.id && user.role === 'SUPER_ADMIN' && user.active !== false)) {
+    throw Object.assign(new Error('Se requiere un SUPER_ADMIN activo'), { statusCode: 409 });
+  }
+}
+
+function setRole(id, role, audit){
   if(!VALID_ROLES.includes(role)) throw Object.assign(new Error('role inválido'), {statusCode:400});
-  const user = store.update('users', id, {role}, {revokeSessions: true});
+  const user = store.update('users', id, {role}, {revokeSessions: true, audit, guard: role === 'SUPER_ADMIN' ? undefined : keepAdministrator});
   return sanitize(user);
 }
 
-function setActive(id, active){
+function setActive(id, active, audit){
   if (typeof active !== 'boolean') invalid('active debe ser booleano');
-  const user = store.update('users', id, {active}, {revokeSessions: true});
+  const user = store.update('users', id, {active}, {revokeSessions: true, audit, guard: active ? undefined : keepAdministrator});
   return sanitize(user);
 }
 

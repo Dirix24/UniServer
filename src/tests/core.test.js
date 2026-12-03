@@ -42,8 +42,12 @@ test('valida estructura, conserva IDs y detecta bloqueo, errores de disco y corr
   finally { rename.mockRestore(); }
   expect(db.read().servers).toHaveLength(1);
   const restored = file + '.restored';
-  db.restoreFromBackup(file + '.bak', restored);
-  expect(JSON.parse(fs.readFileSync(restored)).servers[0].id).toBe('legacy-id');
+  const backupWithSession = file + '.old';
+  fs.writeFileSync(backupWithSession, JSON.stringify({ ...legacy, sessions: [{ id: 'expired-credential' }] }));
+  db.restoreFromBackup(backupWithSession, restored);
+  const recovered = JSON.parse(fs.readFileSync(restored));
+  expect(recovered.servers[0].id).toBe('legacy-id');
+  expect(recovered.sessions).toEqual([]);
   expect(() => db.restoreFromBackup(file + '.bak', restored)).toThrow(/EEXIST/);
 
   const previous = fs.readFileSync(file);
@@ -178,4 +182,60 @@ test('WebSocket rechaza el upgrade anónimo, filtra por permisos y se cierra al 
     rt.close();
     await new Promise(resolve => server.close(resolve));
   }
+});
+
+test('impide perder el último administrador cuando no hay clave de recuperación', async () => {
+  const identity = { username: 'owner', password: 'owner-password-123', role: 'SUPER_ADMIN' };
+  const created = await admin(api.post('/api/admin/users')).send(identity);
+  const target = '/api/admin/users/' + created.body.data.id;
+  const session = require('../services/auth.service').login(identity.username, identity.password);
+  delete process.env.ADMIN_API_KEY;
+  try {
+    expect((await api.patch(target + '/active').auth(session.token, { type: 'bearer' }).send({ active: false })).status).toBe(409);
+    expect((await api.patch(target + '/role').auth(session.token, { type: 'bearer' }).send({ role: 'ADMIN' })).status).toBe(409);
+    expect((await api.get('/api/auth/me').auth(session.token, { type: 'bearer' })).status).toBe(200);
+  } finally { process.env.ADMIN_API_KEY = 'test-key'; }
+});
+
+test('publica cambios de agente y su auditoría en el mismo estado persistido', async () => {
+  const response = await admin(api.post('/api/admin/agents')).send({ name: 'Con auditoría' });
+  expect(response.status).toBe(201);
+  const { agent } = response.body.data;
+  const snapshot = db.read();
+  expect(snapshot.audit).toContainEqual(expect.objectContaining({ action: 'agents.register', target: agent.id }));
+  const previous = JSON.parse(fs.readFileSync(file + '.bak', 'utf8'));
+  expect(previous.agents.some(item => item.id === agent.id)).toBe(false);
+  expect(previous.audit.some(item => item.target === agent.id)).toBe(false);
+});
+
+test.each([
+  ['bridges', { name: 'Puente' }, { name: 'Puente actualizado' }],
+  ['events', { message: 'Evento' }, { message: 'Evento actualizado' }]
+])('protege y completa el CRUD de %s', async (collection, body, patch) => {
+  const url = '/api/admin/' + collection;
+  expect((await api.get(url)).status).toBe(401);
+  expect((await api.post(url).send(body)).status).toBe(401);
+  const created = await admin(api.post(url)).send(body);
+  expect(created.status).toBe(201);
+  const { id } = created.body.data;
+  const target = url + '/' + id;
+  expect((await api.patch(target).send(patch)).status).toBe(401);
+  expect((await admin(api.patch(target)).send(patch)).body.data).toMatchObject({ id, ...patch });
+  expect((await admin(api.get(url))).body.data).toContainEqual(expect.objectContaining({ id, ...patch }));
+  expect((await api.delete(target)).status).toBe(401);
+  expect((await admin(api.delete(target))).status).toBe(204);
+  expect((await admin(api.get(url))).body.data.some(item => item.id === id)).toBe(false);
+});
+
+test('marca offline a un agente que ya no informa y permite eliminarlo', async () => {
+  const registered = await admin(api.post('/api/admin/agents')).send({ name: 'Heartbeat vencido' });
+  const { agent, token } = registered.body.data;
+  const heartbeat = '/api/agents/' + agent.id + '/heartbeat';
+  expect((await api.post(heartbeat).set('x-agent-token', token)).body.data.status).toBe('online');
+  store.update('agents', agent.id, { lastHeartbeatAt: new Date(0).toISOString() });
+  require('../services/agent.service').sweepOffline();
+  const response = await admin(api.get('/api/admin/agents'));
+  expect(response.body.data).toContainEqual(expect.objectContaining({ id: agent.id, status: 'offline' }));
+  expect((await admin(api.delete('/api/admin/agents/' + agent.id))).status).toBe(204);
+  expect((await api.post(heartbeat).set('x-agent-token', token)).status).toBe(404);
 });
