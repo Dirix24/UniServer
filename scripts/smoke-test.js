@@ -13,8 +13,9 @@ const adminPassword = 'smoke-test-password-789';
 const browserBin = process.env.BROWSER_BIN || 'chromium';
 const browserFlags = process.env.BROWSER_NO_SANDBOX === '1' ? ['--no-sandbox'] : [];
 
-async function waitFor(work) {
-  for (let i = 0; i < 80; i++) {
+async function waitFor(work, timeoutMs = 6000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
     const value = await work();
     if (value) return value;
     await delay(75);
@@ -51,9 +52,11 @@ async function browserCheck(base) {
   const profile = path.join(directory, 'profile');
   const browser = spawn(browserBin, ['--headless', '--disable-gpu',
     ...browserFlags, '--no-first-run', '--disable-background-networking',
-    '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
+    '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   let client;
   let launchError;
+  let browserLog = '';
+  browser.stderr.on('data', chunk => { browserLog = (browserLog + chunk).slice(-4096); });
   browser.on('error', error => { launchError = error; });
   try {
     const portFile = path.join(profile, 'DevToolsActivePort');
@@ -61,6 +64,8 @@ async function browserCheck(base) {
       if (launchError) throw launchError;
       if (browser.exitCode !== null) throw new Error('El navegador terminó antes de estar disponible');
       return fs.existsSync(portFile) && fs.readFileSync(portFile, 'utf8').split('\n')[0];
+    }, 25000).catch(error => {
+      throw new Error('Chromium no publicó su puerto DevTools: ' + error.message + '\n' + browserLog);
     });
     const tabs = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
     client = new WS(tabs.find(tab => tab.type === 'page').webSocketDebuggerUrl);
@@ -86,9 +91,22 @@ async function browserCheck(base) {
     assert.equal(await evaluate("document.querySelector('#userRole').textContent"), 'SUPER_ADMIN');
     await evaluate("document.querySelector('[data-view=agents]').click()");
     await waitFor(() => evaluate("document.querySelector('#agentsList').textContent.includes('Agente de prueba')"));
+    const browserToken = await evaluate('state.token');
+    assert.equal((await fetch(base + '/api/auth/logout', {
+      method: 'POST', headers: { authorization: 'Bearer ' + browserToken }
+    })).status, 200);
+    await evaluate("document.querySelector('[data-action=refresh]').click()");
+    await waitFor(() => evaluate("document.querySelector('#app').classList.contains('hidden') && state.token === ''"));
+    await evaluate(`document.querySelector('#password').value = '${adminPassword}';
+      document.querySelector('[data-action=login]').click();`);
+    await waitFor(() => evaluate("!document.querySelector('#app').classList.contains('hidden')"));
+    const nextToken = await evaluate('state.token');
     await evaluate("document.querySelector('[data-action=logout]').click()");
     await waitFor(() => evaluate("document.querySelector('#app').classList.contains('hidden')"));
-    console.log('Dashboard real: login, inventario, agentes, navegación y logout verificados');
+    assert.equal((await fetch(base + '/api/auth/me', {
+      headers: { authorization: 'Bearer ' + nextToken }
+    })).status, 401);
+    console.log('Dashboard real: login, inventario, agentes, navegación, revocación y logout verificados');
   } finally {
     client?.terminate();
     if (browser.pid && browser.exitCode === null) await stop(browser);

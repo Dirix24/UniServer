@@ -32,10 +32,11 @@ app.use('/api/agents',agentRoutes.pub);
 app.use('/api/admin/audit',auditRoutes);
 app.use('/api',systemRoutes);
 app.use('/dashboard',express.static(path.join(__dirname,'../public')));
+app.use('/api', (req, res) => res.status(404).json({ ok: false, error: 'Ruta no encontrada' }));
 app.use(errorHandler);
 
 if(require.main===module){
-  const port=Number(process.env.PORT||3000); const host=process.env.HOST||'0.0.0.0';
+  const port=Number(process.env.PORT||3000); const host=process.env.HOST||'127.0.0.1';
   const httpServer=http.createServer(app);
   const rt=attach(httpServer);
   const sweep = setInterval(() => {

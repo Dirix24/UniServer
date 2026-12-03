@@ -2,11 +2,14 @@ const v = require('../utils/validation');
 const store = require('./store.service');
 const { newToken, hashToken, equalSecret } = require('./crypto.util');
 
-const HEARTBEAT_TIMEOUT_MS = Number(process.env.AGENT_OFFLINE_MS || 90000);
+const HEARTBEAT_TIMEOUT_MS = Number(process.env.AGENT_OFFLINE_MS ?? 90000);
+if (!Number.isSafeInteger(HEARTBEAT_TIMEOUT_MS) || HEARTBEAT_TIMEOUT_MS < 1) {
+  throw new Error('AGENT_OFFLINE_MS inválido');
+}
 
 function sanitize(a){ if(!a) return a; const {tokenHash, ...rest}=a; return rest; }
 
-function register(body) {
+function register(body, audit) {
   const {name, hostname, os, bridgeId, capabilities} = v.fields(body, {
     name: v.text(128), hostname: v.nullable(v.text(253)), os: v.nullable(v.text(64)),
     bridgeId: v.id, capabilities: v.array(v.text(128), 100)
@@ -16,7 +19,7 @@ function register(body) {
     name, hostname: hostname||null, os: os||null, bridgeId: bridgeId||null,
     capabilities: Array.isArray(capabilities)?capabilities:[],
     tokenHash: hashToken(token), status:'offline', lastHeartbeatAt:null, metrics:null
-  });
+  }, { audit });
   return { agent: sanitize(agent), token };
 }
 
@@ -44,12 +47,12 @@ function sweepOffline(){
   }
 }
 
-function rotate(id) {
+function rotate(id, audit) {
   const token = newToken();
-  const updated = store.update('agents', id, { tokenHash: hashToken(token), status: 'offline' });
+  const updated = store.update('agents', id, { tokenHash: hashToken(token), status: 'offline' }, { audit });
   return updated ? { agent: sanitize(updated), token } : null;
 }
 
-function remove(id){ return store.remove('agents', id); }
+function remove(id, audit){ return store.remove('agents', id, { audit }); }
 
 module.exports = { register, list, heartbeat, sweepOffline, remove, sanitize, rotate };

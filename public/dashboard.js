@@ -2,7 +2,7 @@ const state={token:'',apiKey:'',user:null,servers:[],lastHealth:null};
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'-').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 function authHeaders(){const h={'content-type':'application/json'};if(state.apiKey)h['x-api-key']=state.apiKey;if(state.token)h.authorization='Bearer '+state.token;return h}
-async function req(path,opt={}){const r=await fetch(path,{...opt,headers:{...authHeaders(),...(opt.headers||{})}});let d;try{d=await r.json()}catch{d={ok:r.ok}}if(!r.ok)throw new Error(d.error||`HTTP ${r.status}`);return d}
+async function req(path,opt={}){const r=await fetch(path,{...opt,headers:{...authHeaders(),...(opt.headers||{})}});let d;try{d=await r.json()}catch{d={ok:r.ok}}if(!r.ok)throw Object.assign(new Error(d.error||`HTTP ${r.status}`),{status:r.status});return d}
 function toast(msg){$('toast').textContent=msg;$('toast').classList.remove('hidden');clearTimeout(window.toastT);window.toastT=setTimeout(()=>$('toast').classList.add('hidden'),3200)}
 async function login(){
   $('loginError').textContent='';
@@ -16,12 +16,13 @@ async function login(){
       state.token=d.data.token;state.apiKey='';
     }
     await boot();
-  }catch(e){$('loginError').textContent=e.message}
+  }catch(e){resetSession(e.message)}
 }
 async function boot(){
   const me = await req('/api/auth/me');
   state.user = me.data;
   if(!state.user)throw new Error('Sesión no válida');
+  $('password').value='';$('apiKey').value='';
   $('loginView').classList.add('hidden');$('app').classList.remove('hidden');
   $('userName').textContent=state.user.username||'Usuario';$('userRole').textContent=state.user.role||'—';
   $('authMode').textContent=state.apiKey?'API key · SUPER_ADMIN':'Sesión de usuario · RBAC';
@@ -33,8 +34,16 @@ async function logout(){
     if (state.token) await req('/api/auth/logout', { method: 'POST' });
     location.reload();
   } catch (error) {
-    toast(error.message);
+    if(error.status===401)resetSession('La sesión ha caducado o se ha revocado.');
+    else toast(error.message);
   }
+}
+function resetSession(message){
+  Object.assign(state,{token:'',apiKey:'',user:null,servers:[],lastHealth:null});
+  $('password').value='';$('apiKey').value='';
+  $('app').classList.add('hidden');$('loginView').classList.remove('hidden');
+  $('loginError').textContent=message;
+  setView('overview');
 }
 function canCheck(){ return ['SUPER_ADMIN', 'ADMIN', 'OPERATOR'].includes(state.user?.role); }
 async function refresh(){
@@ -50,7 +59,10 @@ async function refresh(){
     renderEntries('activity', d.events || [], 'Sin eventos', item => [item.message, item.createdAt]);
     renderEntries('agentsList', agents.data || [], 'Sin agentes registrados',
       item => [item.name, item.status]);
-  }catch(e){toast('Error de conexión: '+e.message)}
+  }catch(e){
+    if(e.status===401)resetSession('La sesión ha caducado o se ha revocado.');
+    else toast('Error de conexión: '+e.message);
+  }
 }
 function formatUptime(s){if(s<60)return `${s}s`;if(s<3600)return `${Math.floor(s/60)}m`;if(s<86400)return `${Math.floor(s/3600)}h ${Math.floor(s%3600/60)}m`;return `${Math.floor(s/86400)}d ${Math.floor(s%86400/3600)}h`}
 function statusBadge(s){const c=s==='online'?'online':s==='offline'?'offline':'unknown';return `<span class="badge ${c}">${esc(s||'unknown')}</span>`}

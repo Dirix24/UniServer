@@ -1,8 +1,8 @@
-# Entrega A de UniServer
+# Operación de UniServer 1.1.0
 
 ## Configuración y arranque
 
-Ejecuta con Node.js 20 y npm. Copia `.env.example` a `.env` y elige un usuario y una contraseña aleatoria para el bootstrap. En producción, define `NODE_ENV=production` y usa al menos 16 caracteres para la contraseña de bootstrap. Puedes retirar esas dos variables después de crear el administrador. Si necesitas la API key heredada, genera una con `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` y configura `ADMIN_API_KEY`. Esa clave concede privilegios de `SUPER_ADMIN`.
+Ejecuta con Node.js 24 LTS y npm. Copia `.env.example` a `.env` y elige un usuario y una contraseña aleatoria para el bootstrap. En producción, define `NODE_ENV=production` y usa al menos 16 caracteres para la contraseña de bootstrap. Puedes retirar esas dos variables después de crear el administrador. Si necesitas la API key heredada, genera una con `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` y configura `ADMIN_API_KEY`. Esa clave concede privilegios de `SUPER_ADMIN`.
 
 ```sh
 npm ci
@@ -35,19 +35,49 @@ node scripts/restore-backup.js /ruta/estado.json.bak /ruta/estado-recuperado.jso
 DATA_FILE=/ruta/estado-recuperado.json npm start
 ```
 
-El comando rechaza archivos corruptos y destinos que ya existen. Si una interrupción dejó un directorio `DATA_FILE.lock`, verifica primero que ningún proceso puede escribir en el almacén y elimina manualmente ese directorio vacío antes de reutilizar el mismo archivo. La copia local conserva una versión anterior y comparte el mismo disco. Para rollback del código, usa la copia externa hecha antes de actualizar.
+El comando rechaza archivos corruptos y destinos que ya existen. Elimina las sesiones de la copia restaurada para que los tokens revocados no recuperen el acceso. Si una interrupción dejó un directorio `DATA_FILE.lock`, verifica primero que ningún proceso puede escribir en el almacén y elimina manualmente ese directorio vacío antes de reutilizar el mismo archivo. La copia local conserva una versión anterior y comparte el mismo disco. Para rollback del código, usa la copia externa hecha antes de actualizar.
 
 SQLite sigue siendo una opción si el volumen de escrituras, las consultas históricas o los tiempos de recuperación justifican una migración. En esta entrega se mantiene JSON para conservar la compatibilidad del inventario y reducir el cambio de despliegue.
 
-## Contenedor
+## Docker Compose y HTTPS
+
+Copia `.env.example` a `.env` y configura un administrador. Compose fija el destino en `/app/data/uniserver.json`. El puerto publicado se limita a loopback. Cambia `UNISERVER_HOST_PORT` para usar otro puerto local.
 
 ```sh
-docker build -t uniserver:core .
-docker run --rm --env-file .env -p 127.0.0.1:3000:3000 \
-  -v uniserver-data:/app/data uniserver:core
+docker compose up -d --build --wait
+curl -fsS http://127.0.0.1:3000/api/ready
 ```
 
-La imagen usa `NODE_ENV=production`, el usuario `node` y `/api/ready` como health check. Las validaciones funcionales de esta entrega usan un proceso Node aislado. La construcción de la imagen requiere una instalación de Docker.
+Antes de actualizar, detén el servicio y guarda una copia externa del estado actual. Este ejemplo escribe un archivo nuevo con permisos restrictivos en el directorio desde el que se ejecuta.
+
+```sh
+docker compose stop
+(umask 077; set -C; docker compose cp uniserver:/app/data/uniserver.json ./uniserver-pre-actualizacion.json)
+```
+
+Después de actualizar el código, ejecuta de nuevo `docker compose up -d --build --wait`. Conserva el nombre del proyecto Compose y su volumen. `docker compose down --volumes` elimina el volumen.
+
+Para restaurar en Compose, valida primero la copia con el comando de restauración hacia un archivo local nuevo. Con el Core detenido, guarda el estado actual y copia el archivo validado al volumen con un contenedor auxiliar del servicio. El siguiente ejemplo usa una carpeta `restore` accesible al usuario `node` que contiene el archivo validado `estado-recuperado.json`. Publica un archivo nuevo y conserva el original. Si restauras una copia antigua, las rotaciones y revocaciones posteriores a esa copia se pierden. Rota las credenciales de agente afectadas antes de reabrir el acceso al Core.
+
+```sh
+docker compose stop
+docker compose run --rm --no-deps -v "$PWD/restore:/restore:ro" uniserver \
+  sh -c 'set -eu; cd /app/data; test ! -e uniserver.json.pre-restore
+    node /app/scripts/restore-backup.js /restore/estado-recuperado.json uniserver.json.new
+    if [ -e uniserver.json ]; then ln uniserver.json uniserver.json.pre-restore; fi
+    mv uniserver.json.new uniserver.json'
+docker compose up -d --wait
+```
+
+Para acceso externo, apunta el DNS al proxy, configura un certificado válido y mantén el puerto del Core en loopback. Por ejemplo, un Caddy instalado en el mismo host puede terminar TLS y reenviar tanto HTTP como el upgrade de WebSocket.
+
+```caddyfile
+uni.example.org {
+    reverse_proxy 127.0.0.1:3000
+}
+```
+
+Con el proxy, el limitador local comparte su cuota entre clientes. Configura límites por IP en el proxy, en particular para `/api/auth/login`. Evita registrar cabeceras de autenticación. La imagen usa `NODE_ENV=production`, el usuario `node` y `/api/ready` como health check.
 
 ## Cobertura y límites
 

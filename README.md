@@ -19,13 +19,16 @@ UniServer evoluciona el esqueleto original a un **centro de operaciones ligero y
 
 ## Estado del proyecto
 
-La Entrega A endurece el core e incorpora revocación de sesiones, rotación de tokens de agente, autorización por colección en WebSocket, controles de destino para los health checks y recuperación del almacén JSON. La validación incluyó 22 pruebas automatizadas, `npm audit` sin hallazgos y un flujo de dashboard y reinicio en Brave. La construcción de la imagen Docker queda pendiente de verificar.
+La versión 1.1.0 conserva el núcleo de la Entrega A e incorpora la estabilización de cuentas administrativas, auditoría de cambios y sesiones del dashboard. Consulta los resultados de GitHub Actions antes de publicar la versión.
 
-La Entrega B incorpora el agente Linux, métricas reales, histórico y alertas. El core actual admite registro y heartbeat de agentes.
+El core admite registro y heartbeat de agentes. El agente de sistema operativo, el histórico de métricas y las alertas quedan en el roadmap.
 
 **Antes de actualizar una instalación existente**, detén UniServer y guarda una copia del JSON activo fuera del checkout. Sigue la [guía del core](docs/core-hardening.md) para configurar `DATA_FILE` y restaurar una copia si es necesario.
 
 ## Arranque
+
+Requiere Node.js 24 LTS y npm. Para contenedores, usa Docker con el plugin Compose.
+
 ```bash
 cp .env.example .env
 # cambia ADMIN_API_KEY (modo rápido / compatibilidad retro)
@@ -34,6 +37,8 @@ npm ci
 npm start
 ```
 Abre `http://localhost:3000/dashboard/`. Puedes comprobar el estado del almacén con `curl -fsS http://localhost:3000/api/ready`.
+
+Para desplegar con Docker, configura las credenciales en `.env` y ejecuta `docker compose up -d --build`. El servicio escucha en el puerto local 3000 y conserva los datos en un volumen. La [guía del core](docs/core-hardening.md) cubre HTTPS, actualizaciones, copias y restauración.
 
 ## Autenticación
 Dos modos, compatibles entre sí:

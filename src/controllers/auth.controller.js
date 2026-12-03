@@ -6,7 +6,6 @@ async function login(req,res){
   const {username, password} = v.fields(req.body, {username: v.username, password: v.password}, ['username', 'password']);
   const result = authService.login(username, password);
   if(!result){ audit.record({action:'auth.login', result:'FAILURE'}); return res.status(401).json({ok:false,error:'Credenciales inválidas'}); }
-  audit.record({actor:result.user.username, action:'auth.login', result:'SUCCESS'});
   res.json({ok:true, data: result});
 }
 

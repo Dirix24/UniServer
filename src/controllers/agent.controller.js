@@ -1,11 +1,10 @@
 const v = require('../utils/validation');
 const agents = require('../services/agent.service');
-const audit = require('../services/audit.service');
+const audit = (req, action) => ({ actor: req.user.username, action });
 
 async function list(req,res){ res.json({ok:true, data: agents.list()}); }
 async function register(req,res){
-  const result = agents.register(req.body||{});
-  audit.record({actor:req.user.username, action:'agents.register', target:result.agent.name});
+  const result = agents.register(req.body || {}, audit(req, 'agents.register'));
   res.set('Cache-Control', 'no-store').status(201).json({ok:true, data: result});
 }
 async function heartbeat(req,res){
@@ -15,14 +14,12 @@ async function heartbeat(req,res){
   res.json({ok:true, data: result});
 }
 async function remove(req,res){
-  if(!agents.remove(req.params.id)) return res.status(404).json({ok:false,error:'Agente no encontrado'});
-  audit.record({actor:req.user.username, action:'agents.remove', target:req.params.id});
+  if(!agents.remove(req.params.id, audit(req, 'agents.remove'))) return res.status(404).json({ok:false,error:'Agente no encontrado'});
   res.status(204).end();
 }
 function rotate(req, res) {
-  const result = agents.rotate(req.params.id);
+  const result = agents.rotate(req.params.id, audit(req, 'agents.rotate'));
   if (!result) return res.status(404).json({ ok: false, error: 'Agente no encontrado' });
-  audit.record({ actor: req.user.username, action: 'agents.rotate', target: req.params.id });
   res.set('Cache-Control', 'no-store').json({ ok: true, data: result });
 }
 

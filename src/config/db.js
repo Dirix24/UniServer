@@ -82,8 +82,9 @@ function transaction(change) {
 }
 
 function restoreFromBackup(source, destination) {
-  const content = fs.readFileSync(source, 'utf8');
-  decode(content);
+  const data = decode(fs.readFileSync(source, 'utf8'));
+  data.sessions = [];
+  const content = JSON.stringify(data, null, 2);
   const target = path.resolve(destination);
   fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
   // Publish a fully synced copy without overwriting a file created by another process.
