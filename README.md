@@ -66,10 +66,18 @@ Todas las rutas administrativas requieren autenticación y el permiso RBAC corre
 ## Arquitectura objetivo
 El proyecto queda preparado para crecer hacia una plataforma universal con **agentes por servidor**, adaptadores SSH/WinRM/PowerShell, Docker/Kubernetes, métricas Prometheus, alertas, backups, tareas programadas, RBAC, auditoría y descubrimiento controlado. La ejecución remota debe implementarse mediante agentes/adaptadores explícitos y permisos mínimos, no mediante comandos arbitrarios expuestos en la API.
 
-## Creado con inteligencia artificial
+## Código abierto y licencia
 
-**UniServer ha sido creado con inteligencia artificial (IA).** La IA se ha utilizado para generar y desarrollar el código, la arquitectura y la documentación del proyecto, bajo la dirección de **Dirix24**.
+**UniServer es un proyecto de código abierto**, publicado para que la comunidad pueda estudiar su código, utilizarlo, modificarlo y distribuirlo.
 
-El proyecto puede contener errores o limitaciones propios del código generado por IA. Se recomienda revisar, probar y auditar el software antes de utilizarlo en producción.
+El proyecto declara la **licencia MIT** en `package.json`. Esta licencia permisiva permite el uso personal y comercial, la modificación y la redistribución, siempre que se conserve el aviso de copyright y la licencia correspondiente. Consulta el archivo [LICENSE](LICENSE) para conocer los términos completos.
 
-**Proyecto dirigido y mantenido por Dirix24.**
+Las contribuciones, los informes de errores y las propuestas de mejora son bienvenidos.
+
+## Desarrollo con inteligencia artificial (IA)
+
+**UniServer se ha desarrollado con ayuda de inteligencia artificial (IA)**. La IA ha participado en la generación y evolución del código, la arquitectura y la documentación, bajo la dirección y supervisión de **Dirix24**, responsable del proyecto y su mantenimiento.
+
+El uso de IA no garantiza que el código esté libre de errores, vulnerabilidades o limitaciones. Se recomienda revisar, probar y auditar el software antes de utilizarlo en entornos de producción. Las contribuciones también deben someterse a revisión y pruebas.
+
+**Proyecto abierto, dirigido y mantenido por Dirix24.**
